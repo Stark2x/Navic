@@ -79,9 +79,15 @@
 <!--			android:permission="${applicationId}.permission.PLAYBACK_SERVICE">   : Blocks android auto from seeing the app at all? -->
 			<intent-filter>
 
+				<action android:name="androidx.media3.session.MediaLibraryService" />
 				<action android:name="androidx.media3.session.MediaSessionService" />
 				<action android:name="android.media.browse.MediaBrowserService" />
 			</intent-filter>
+
+			<intent-filter>
+				<action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+			</intent-filter>
+
 		</service>
 
 		<!-- miniplayer receiver -->

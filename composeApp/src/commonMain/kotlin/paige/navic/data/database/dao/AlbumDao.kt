@@ -26,6 +26,10 @@ interface AlbumDao {
 	@Query("SELECT * FROM AlbumEntity ORDER BY name ASC")
 	suspend fun getAllAlbumsList(): List<AlbumWithSongs>
 
+	@Transaction
+	@Query("SELECT * FROM AlbumEntity WHERE genre = :genreName OR genres LIKE '%' || :genreName || '%' ORDER BY year DESC, name COLLATE NOCASE ASC")
+	suspend fun getAlbumsByGenreList(genreName: String): List<AlbumWithSongs>
+
 	@RawQuery
 	suspend fun getAlbumsByQuery(query: RoomRawQuery): List<AlbumWithSongs>
 
@@ -46,6 +50,10 @@ interface AlbumDao {
 	@Transaction
 	@Query("SELECT * FROM AlbumEntity WHERE artistId = :artistId ORDER BY year DESC")
 	fun getAlbumsByArtist(artistId: String): Flow<List<AlbumWithSongs>>
+
+	@Transaction
+	@Query("SELECT * FROM AlbumEntity WHERE artistId = :artistId ORDER BY year DESC")
+	suspend fun getAlbumsByArtistList(artistId: String): List<AlbumWithSongs>
 
 	@Transaction
 	@Query("SELECT * FROM AlbumEntity WHERE artistName = :artistName ORDER BY year DESC")

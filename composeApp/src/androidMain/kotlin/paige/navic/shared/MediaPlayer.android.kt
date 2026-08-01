@@ -30,12 +30,10 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import coil3.imageLoader
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +49,11 @@ import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import paige.navic.data.database.dao.AlbumDao
+import paige.navic.data.database.dao.ArtistDao
+import paige.navic.data.database.dao.GenreDao
+import paige.navic.data.database.dao.PlaylistDao
+import paige.navic.data.database.dao.RadioDao
+import paige.navic.data.database.dao.SongDao
 import paige.navic.data.database.mappers.toDomainModel
 import paige.navic.domain.manager.AndroidScrobbleManager
 import paige.navic.domain.manager.ConnectivityManager
@@ -76,8 +79,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import coil3.PlatformContext as CoilPlatformContext
 
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService(), KoinComponent {
-	private var mediaSession: MediaSession? = null
+class PlaybackService : MediaLibraryService(), KoinComponent {
+	private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
+	private var mediaBrowserCallback: MediaBrowserCallback? = null
 	private val serviceScope = MainScope()
 	private var scrobbleManager: AndroidScrobbleManager? = null
 	private val resourceProvider: ResourceProvider by inject()
@@ -87,6 +91,13 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 	private val syncManager: SyncManager by inject()
 	private val sessionManager: SessionManager by inject()
 	private val preferenceManager: PreferenceManager by inject()
+	private val albumDao: AlbumDao by inject()
+	private val artistDao: ArtistDao by inject()
+	private val playlistDao: PlaylistDao by inject()
+	private val genreDao: GenreDao by inject()
+	private val songDao: SongDao by inject()
+	private val radioDao: RadioDao by inject()
+	private val downloadManager: DownloadManager by inject()
 
 	override fun onCreate() {
 		super.onCreate()
@@ -165,9 +176,22 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 			PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 		)
 
-		mediaSession = MediaSession.Builder(this, player)
+		mediaBrowserCallback = MediaBrowserCallback(
+			albumDao = albumDao,
+			artistDao = artistDao,
+			playlistDao = playlistDao,
+			genreDao = genreDao,
+			songDao = songDao,
+			radioDao = radioDao,
+			downloadManager = downloadManager,
+			sessionManager = sessionManager,
+			preferenceManager = preferenceManager,
+			connectivityManager = connectivityManager,
+			player = player
+		)
+
+		mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, mediaBrowserCallback!!)
 			.setSessionActivity(sessionPendingIntent)
-			.setCallback(MediaSessionCallback(player))
 			.setCustomLayout(makeButtons(player))
 			.build()
 
@@ -182,7 +206,9 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 		})
 	}
 
-	override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+	override fun onGetSession(
+		controllerInfo: MediaSession.ControllerInfo
+	): MediaLibraryService.MediaLibrarySession? {
 		return mediaSession
 	}
 
@@ -192,6 +218,8 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 
 	override fun onDestroy() {
 		scrobbleManager?.release()
+		mediaBrowserCallback?.release()
+		mediaBrowserCallback = null
 		serviceScope.cancel()
 		stopForeground(STOP_FOREGROUND_REMOVE)
 		mediaSession?.run {
@@ -202,47 +230,6 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 		super.onDestroy()
 		mediaSession = null
 		stopSelf()
-	}
-
-	class MediaSessionCallback(private val player: ExoPlayer) : MediaSession.Callback {
-		override fun onConnect(
-			session: MediaSession,
-			controller: MediaSession.ControllerInfo
-		): MediaSession.ConnectionResult {
-			val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-				.buildUpon()
-				.add(SessionCommand(COMMAND_SHUFFLE, Bundle.EMPTY))
-				.add(SessionCommand(COMMAND_REPEAT, Bundle.EMPTY))
-				.build()
-
-			return MediaSession.ConnectionResult.accept(
-				sessionCommands,
-				MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
-			)
-		}
-
-		override fun onCustomCommand(
-			session: MediaSession,
-			controller: MediaSession.ControllerInfo,
-			customCommand: SessionCommand,
-			args: Bundle
-		): ListenableFuture<SessionResult> {
-			when (customCommand.customAction) {
-				COMMAND_SHUFFLE -> {
-					player.shuffleModeEnabled = !player.shuffleModeEnabled
-				}
-
-				COMMAND_REPEAT -> {
-					player.repeatMode = when (player.repeatMode) {
-						Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-						Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-						else -> Player.REPEAT_MODE_OFF
-					}
-				}
-			}
-
-			return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-		}
 	}
 
 	companion object {
